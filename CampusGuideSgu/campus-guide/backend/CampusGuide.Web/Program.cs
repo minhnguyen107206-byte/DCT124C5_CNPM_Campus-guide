@@ -86,6 +86,7 @@ builder.Services.AddScoped<ContentResolver>();
 builder.Services.AddScoped<QrService>();
 builder.Services.AddHostedService<PublicTunnelService>();
 builder.Services.AddScoped<PackageService>();
+builder.Services.AddScoped<AudioExportService>();
 builder.Services.AddScoped<StatsService>();
 // Khu người dùng (trang web công khai)
 builder.Services.AddScoped<SiteContext>();

@@ -1,0 +1,141 @@
+@using CampusGuide.Web.Services
+@{
+    ViewData["Title"] = "Xuất Audio (Folder 1 → Folder 2)";
+    string src = ViewBag.Src;
+    string dst = ViewBag.Dst;
+    var srcFiles = (List<AudioFileItem>)ViewBag.SrcFiles;
+    var dstFiles = (List<AudioFileItem>)ViewBag.DstFiles;
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <h3 class="mb-0"><i class="bi bi-folder-symlink text-primary"></i> Xuất Audio: Folder 1 → Folder 2</h3>
+        <div class="text-muted small">Sao chép hoặc di chuyển các file audio thuyết minh từ thư mục nguồn sang thư mục đích.</div>
+    </div>
+    <div class="d-flex gap-2">
+        <form method="post" asp-action="Seed">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="src" value="@src" />
+            <input type="hidden" name="dst" value="@dst" />
+            <button class="btn btn-outline-secondary btn-sm"><i class="bi bi-music-note-beamed"></i> Tạo audio mẫu vào Folder 1</button>
+        </form>
+        <a class="btn btn-outline-success btn-sm" asp-action="DownloadZip" asp-route-dst="@dst">
+            <i class="bi bi-file-earmark-zip"></i> Tải ZIP Folder 2
+        </a>
+    </div>
+</div>
+
+<div class="card p-3 mb-4">
+    <form method="post" asp-action="Transfer" class="row g-3 align-items-end">
+        @Html.AntiForgeryToken()
+        <div class="col-md-3">
+            <label class="form-label fw-semibold">Folder 1 (Nguồn)</label>
+            <input class="form-control" name="src" value="@src" required />
+            <div class="form-text text-truncate" title="@ViewBag.SrcPath">wwwroot/media/@src</div>
+        </div>
+        <div class="col-md-1 text-center pb-3 d-none d-md-block">
+            <i class="bi bi-arrow-right-circle-fill fs-3 text-primary"></i>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label fw-semibold">Folder 2 (Đích)</label>
+            <input class="form-control" name="dst" value="@dst" required />
+            <div class="form-text text-truncate" title="@ViewBag.DstPath">wwwroot/media/@dst</div>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label fw-semibold">Chế độ</label>
+            <select class="form-select" name="moveMode">
+                <option value="false">Sao chép (Copy)</option>
+                <option value="true">Di chuyển (Move)</option>
+            </select>
+        </div>
+        <div class="col-md-3 d-grid">
+            <button class="btn btn-primary fw-semibold">
+                <i class="bi bi-send-check"></i> Xuất toàn bộ sang Folder 2
+            </button>
+        </div>
+    </form>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center bg-light">
+                <span class="fw-bold"><i class="bi bi-folder2-open text-warning"></i> Folder 1: <code>@src</code></span>
+                <span class="badge bg-primary">@srcFiles.Count file</span>
+            </div>
+            <div class="card-body">
+                <form method="post" asp-action="Upload" enctype="multipart/form-data" class="input-group input-group-sm mb-3">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="src" value="@src" />
+                    <input type="hidden" name="dst" value="@dst" />
+                    <input type="file" name="audioFile" accept=".mp3,.wav,.m4a,.ogg,.aac" class="form-control" />
+                    <button class="btn btn-outline-primary">Thêm vào F1</button>
+                </form>
+
+                @if (srcFiles.Count == 0)
+                {
+                    <div class="text-muted text-center py-4">Thư mục Folder 1 hiện chưa có file audio.</div>
+                }
+                else
+                {
+                    <div class="list-group list-group-flush">
+                        @foreach (var f in srcFiles)
+                        {
+                            <div class="list-group-item px-0">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="fw-semibold"><i class="bi bi-file-earmark-music text-primary"></i> @f.Name</span>
+                                    <span class="small text-muted">@((f.SizeBytes / 1024.0).ToString("0.0")) KB</span>
+                                </div>
+                                <audio controls preload="none" src="@f.Url" style="width:100%;height:32px"></audio>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card h-100 border-success">
+            <div class="card-header d-flex justify-content-between align-items-center bg-success bg-opacity-10">
+                <span class="fw-bold text-success"><i class="bi bi-folder-check"></i> Folder 2 (Đích): <code>@dst</code></span>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-success">@dstFiles.Count file</span>
+                    @if (dstFiles.Count > 0)
+                    {
+                        <form method="post" asp-action="ClearTarget" class="d-inline">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="src" value="@src" />
+                            <input type="hidden" name="dst" value="@dst" />
+                            <button class="btn btn-outline-danger btn-sm py-0" title="Xoá sạch Folder 2">Xoá F2</button>
+                        </form>
+                    }
+                </div>
+            </div>
+            <div class="card-body">
+                @if (dstFiles.Count == 0)
+                {
+                    <div class="text-muted text-center py-5">
+                        <i class="bi bi-inbox fs-2 d-block mb-2"></i>
+                        Chưa có file nào trong Folder 2.<br />Nhấn <b>"Xuất toàn bộ sang Folder 2"</b> ở trên để thực hiện!
+                    </div>
+                }
+                else
+                {
+                    <div class="list-group list-group-flush">
+                        @foreach (var f in dstFiles)
+                        {
+                            <div class="list-group-item px-0">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="fw-semibold text-success"><i class="bi bi-check-circle-fill"></i> @f.Name</span>
+                                    <span class="small text-muted">@((f.SizeBytes / 1024.0).ToString("0.0")) KB · @f.ModifiedAt.ToString("HH:mm:ss")</span>
+                                </div>
+                                <audio controls preload="none" src="@f.Url" style="width:100%;height:32px"></audio>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
