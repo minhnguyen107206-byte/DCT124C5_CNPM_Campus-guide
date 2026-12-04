@@ -1,6 +1,6 @@
 namespace CampusGuide.Web.Services;
 
-/// <summary>Lưu file (ảnh, audio, gói offline). Bản này lưu trên ổ đĩa, phục vụ qua /media/...</summary>
+/// <summary>Lưu file (ảnh, audio, gói offline) và xuất file giữa Folder 1 -> Folder 2 trong /media/.</summary>
 public interface IStorageService
 {
     /// <returns>Đường dẫn tương đối dạng /media/{folder}/{file}</returns>
@@ -8,6 +8,8 @@ public interface IStorageService
     Task<byte[]?> ReadAsync(string relativeUrl);
     void Delete(string? relativeUrl);
     string PhysicalPath(string relativeUrl);
+    /// <summary>Xuất (sao chép hoặc di chuyển) file audio từ Folder 1 sang Folder 2.</summary>
+    List<string> ExportFolder(string sourceFolder, string targetFolder, bool moveMode = false, IEnumerable<string>? extensions = null);
 }
 
 public class LocalStorageService : IStorageService
@@ -48,5 +50,29 @@ public class LocalStorageService : IStorageService
         var full = Path.GetFullPath(Path.Combine(_webRoot, rel));
         if (!full.StartsWith(Path.GetFullPath(_webRoot))) throw new InvalidOperationException("Đường dẫn không hợp lệ");
         return full;
+    }
+
+    public List<string> ExportFolder(string sourceFolder, string targetFolder, bool moveMode = false, IEnumerable<string>? extensions = null)
+    {
+        var srcDir = Path.Combine(_webRoot, "media", sourceFolder);
+        var dstDir = Path.Combine(_webRoot, "media", targetFolder);
+        if (Path.GetFullPath(srcDir).Equals(Path.GetFullPath(dstDir), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Folder 1 (nguồn) và Folder 2 (đích) phải khác nhau.");
+
+        Directory.CreateDirectory(srcDir);
+        Directory.CreateDirectory(dstDir);
+        var extSet = extensions != null ? new HashSet<string>(extensions, StringComparer.OrdinalIgnoreCase) : null;
+        var exported = new List<string>();
+
+        foreach (var srcFile in Directory.EnumerateFiles(srcDir))
+        {
+            if (extSet != null && !extSet.Contains(Path.GetExtension(srcFile))) continue;
+            var name = Path.GetFileName(srcFile);
+            var dstFile = Path.Combine(dstDir, name);
+            if (moveMode) File.Move(srcFile, dstFile, overwrite: true);
+            else File.Copy(srcFile, dstFile, overwrite: true);
+            exported.Add(name);
+        }
+        return exported;
     }
 }

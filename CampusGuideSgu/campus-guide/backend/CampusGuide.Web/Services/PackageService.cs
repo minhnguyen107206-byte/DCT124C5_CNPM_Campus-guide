@@ -97,6 +97,8 @@ public class PackageService
         var version = (await _db.GoiOfflines.Where(g => g.MaTour == maTour && g.MaNgonNgu == lang)
             .MaxAsync(g => (int?)g.PhienBan) ?? 0) + 1;
         var url = await _store.SaveAsync(data, "packages", $"tour{maTour}_{lang}_v{version}.zip");
+        // Đồng bộ xuất file audio từ Folder 1 (audio_folder1) sang Folder 2 (audio_folder2)
+        _store.ExportFolder("audio_folder1", "audio_folder2", moveMode: false, extensions: new[] { ".mp3", ".wav", ".m4a", ".ogg", ".aac" });
         var goi = new GoiOffline
         {
             MaTour = maTour, MaNgonNgu = lang, PhienBan = version, DungLuong = data.LongLength,
