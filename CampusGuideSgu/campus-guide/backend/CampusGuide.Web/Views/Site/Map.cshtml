@@ -8,10 +8,46 @@
         icon = x.TypeIcon, tone = x.Tone, img = x.P.Image, floor = x.P.Floor,
     });
     var json = System.Text.Json.JsonSerializer.Serialize(data);
+
+    // Chuỗi cho chức năng "Đếm điểm trong bán kính 1 km" (tiếng Việt; ngôn ngữ khác dùng tiếng Anh).
+    var vi = S.Lang == "vi";
+    var R = new
+    {
+        btn = vi ? "Đếm điểm trong bán kính 1 km" : "Count places within 1 km",
+        hint = vi ? "Chạm vào một vị trí bất kỳ trên bản đồ để chọn tâm vòng tròn 1 km." : "Tap anywhere on the map to set the centre of a 1 km circle.",
+        title = vi ? "Trong bán kính 1 km" : "Within 1 km",
+        count = vi ? "{n} điểm" : "{n} places",
+        none = vi ? "Không có điểm nào trong bán kính 1 km quanh vị trí này." : "No places within 1 km of this spot.",
+        center = vi ? "Tâm" : "Centre",
+        drag = vi ? "Kéo ghim hoặc chạm chỗ khác để đổi tâm." : "Drag the pin or tap elsewhere to move the centre.",
+        filtered = vi ? "Đang lọc theo loại" : "Filtered by type",
+        close = vi ? "Đóng" : "Close",
+    };
+    var rJson = System.Text.Json.JsonSerializer.Serialize(R);
 }
 @section Head {
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-<style>.page-map .cg-footer { display: none; }</style>
+<style>
+.page-map .cg-footer { display: none; }
+/* ----- Đếm điểm trong bán kính 1 km ----- */
+.map-fab button.on { background: var(--cg-primary, #2563eb); color: #fff; }
+.radius-panel { position: absolute; left: 10px; right: 70px; bottom: 16px; z-index: 600; display: none; max-height: 48vh; overflow: hidden; flex-direction: column; }
+.radius-panel.show { display: flex; animation: up .2s ease-out; }
+@@media (min-width: 768px) { .radius-panel { right: auto; width: 360px; max-height: 60vh; } }
+.radius-panel .rp-head { display: flex; align-items: center; gap: 10px; padding: 4px 4px 8px; }
+.radius-panel .rp-num { min-width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; font-size: 1.5rem; font-weight: 800; background: #eff6ff; color: #1d4ed8; }
+.radius-panel .rp-head h3 { font-size: 1rem; margin: 0; font-weight: 700; }
+.radius-panel .rp-head p { font-size: .8rem; margin: 0; color: #64748b; }
+.radius-panel .rp-list { overflow-y: auto; list-style: none; margin: 0; padding: 0; border-top: 1px solid #e2e8f0; }
+.radius-panel .rp-list a { display: flex; align-items: center; gap: 8px; padding: 7px 4px; color: inherit; text-decoration: none; border-bottom: 1px solid #f1f5f9; }
+.radius-panel .rp-list a:hover { background: #f8fafc; }
+.radius-panel .rp-list .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.radius-panel .rp-list .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
+.radius-panel .rp-list .km { font-size: .8rem; color: #64748b; font-variant-numeric: tabular-nums; }
+.radius-panel .rp-empty { font-size: .85rem; color: #64748b; padding: 8px 4px; margin: 0; }
+.radius-panel .rp-close { border: 0; background: #f1f5f9; width: 32px; height: 32px; border-radius: 50%; flex: none; }
+.radius-center { width: 18px; height: 18px; border-radius: 50%; background: #dc2626; border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.4); }
+</style>
 }
 <div class="map-page">
     <div id="bigmap" aria-label="@S.T("nav_map")"></div>
@@ -26,6 +62,7 @@
     </div>
     <div class="map-fab">
         <button type="button" id="layerBtn" title="@S.T("map_layer")"><i class="bi bi-layers"></i></button>
+        <button type="button" id="radiusBtn" title="@R.btn" aria-pressed="false"><i class="bi bi-bullseye"></i></button>
         <button type="button" id="meBtn" title="@S.T("my_location")"><i class="bi bi-crosshair"></i></button>
         <a class="scan" href="/quet" title="@S.T("scan_qr")"><i class="bi bi-qr-code-scan"></i></a>
     </div>
@@ -35,6 +72,14 @@
             <div class="flex-grow-1 min-w-0"><h3 id="sheetName"></h3><p id="sheetMeta"></p></div>
             <span class="btn btn-primary btn-sm rounded-pill">@S.T("details")</span>
         </a>
+    </div>
+    <div class="radius-panel card-cg p-2" id="radiusPanel" aria-live="polite">
+        <div class="rp-head">
+            <div class="rp-num" id="rpNum">0</div>
+            <div class="flex-grow-1 min-w-0"><h3 id="rpTitle"></h3><p id="rpSub"></p></div>
+            <button type="button" class="rp-close" id="rpClose" title="@R.close" aria-label="@R.close"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <ul class="rp-list" id="rpList"></ul>
     </div>
     <div class="note-soft position-absolute d-none" id="geoMsg" style="left:12px;right:70px;bottom:96px;z-index:600"></div>
 </div>
@@ -56,6 +101,78 @@ window.addEventListener('load', function () {
 
     var colors = { 'tone-blue': '#3b82f6', 'tone-indigo': '#6366f1', 'tone-purple': '#8b5cf6', 'tone-teal': '#14b8a6', 'tone-orange': '#f97316', 'tone-slate': '#475569', 'tone-gray': '#64748b', 'tone-green': '#16a34a', 'tone-pink': '#ec4899' };
     var sheet = document.getElementById('sheet');
+
+    // ===== Đếm điểm trong bán kính 1 km =====
+    // Bấm nút hồng tâm -> chạm 1 vị trí bất kỳ -> vẽ vòng tròn 1 km, đếm + liệt kê các điểm nằm trong
+    // (khoảng cách tính bằng công thức Haversine, giống trang Admin › Tour › Chi tiết).
+    var RADIUS = 1000; // mét
+    var RT = @Html.Raw(rJson);
+    var radiusOn = false, center = null, centerMk = null, circle = null;
+    var rBtn = document.getElementById('radiusBtn'), rPanel = document.getElementById('radiusPanel');
+    function haversine(lat1, lng1, lat2, lng2) {
+        var R = 6371000, rad = Math.PI / 180;
+        var dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
+        var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+    function fmtDist(m) { return m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(2) + ' km'; }
+    function esc(t) { var d = document.createElement('div'); d.textContent = t == null ? '' : t; return d.innerHTML; }
+    function currentLoai() { var c = document.querySelector('#mapChips .chip.on'); return c ? c.dataset.loai : ''; }
+    function setCenter(ll) {
+        center = ll;
+        if (!circle) {
+            circle = L.circle(ll, { radius: RADIUS, color: '#dc2626', weight: 2, fillColor: '#ef4444', fillOpacity: .08, interactive: false }).addTo(map);
+            centerMk = L.marker(ll, { draggable: true, zIndexOffset: 1000, title: RT.center,
+                icon: L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9], html: '<div class="radius-center"></div>' }) }).addTo(map);
+            centerMk.on('drag', function (ev) { center = ev.target.getLatLng(); circle.setLatLng(center); count(); });
+        } else { circle.setLatLng(ll); centerMk.setLatLng(ll); }
+        map.fitBounds(circle.getBounds(), { padding: [20, 20] });
+        count();
+    }
+    function count() {
+        if (!center) return;
+        var loai = currentLoai();
+        var inside = [];
+        markers.forEach(function (m) {
+            var shown = !loai || String(m.p.loai) === String(loai);
+            var d = haversine(center.lat, center.lng, m.p.lat, m.p.lng);
+            var ok = shown && d <= RADIUS;
+            m.setOpacity(ok || !shown ? 1 : .35);   // điểm ngoài vòng thì làm mờ
+            if (ok) inside.push({ p: m.p, d: d });
+        });
+        inside.sort(function (a, b) { return a.d - b.d; });
+        document.getElementById('rpNum').textContent = inside.length;
+        document.getElementById('rpTitle').textContent = RT.title + ': ' + RT.count.replace('{n}', inside.length);
+        document.getElementById('rpSub').textContent = RT.center + ' ' + center.lat.toFixed(5) + ', ' + center.lng.toFixed(5)
+            + (loai ? ' · ' + RT.filtered : '') + ' · ' + RT.drag;
+        var list = document.getElementById('rpList');
+        list.innerHTML = inside.length ? inside.map(function (x) {
+            return '<li><a href="/diem/' + x.p.id + '"><span class="dot" style="background:' + (colors[x.p.tone] || '#2563eb') + '"></span>'
+                + '<span class="nm">' + esc(x.p.name) + '</span><span class="km">' + fmtDist(x.d) + '</span></a></li>';
+        }).join('') : '<li><p class="rp-empty">' + esc(RT.none) + '</p></li>';
+        rPanel.classList.add('show');
+    }
+    function showHint() {
+        document.getElementById('rpNum').innerHTML = '<i class="bi bi-hand-index"></i>';
+        document.getElementById('rpTitle').textContent = RT.btn;
+        document.getElementById('rpSub').textContent = RT.hint;
+        document.getElementById('rpList').innerHTML = '';
+        rPanel.classList.add('show');
+    }
+    function radiusOff() {
+        radiusOn = false; center = null;
+        if (circle) { map.removeLayer(circle); map.removeLayer(centerMk); circle = centerMk = null; }
+        markers.forEach(function (m) { m.setOpacity(1); });
+        rPanel.classList.remove('show');
+        rBtn.classList.remove('on'); rBtn.setAttribute('aria-pressed', 'false');
+    }
+    rBtn.addEventListener('click', function () {
+        if (radiusOn) { radiusOff(); return; }
+        radiusOn = true; rBtn.classList.add('on'); rBtn.setAttribute('aria-pressed', 'true');
+        sheet.classList.remove('show');
+        if (me) setCenter(me.getLatLng()); else showHint();   // đã bật "Vị trí của tôi" thì lấy luôn làm tâm
+    });
+    document.getElementById('rpClose').addEventListener('click', radiusOff);
     var markers = pts.map(function (p) {
         var icon = L.divIcon({ className: '', iconSize: [34, 34], iconAnchor: [17, 34],
             html: '<div class="pin" style="background:' + (colors[p.tone] || '#2563eb') + '"><i class="bi ' + p.icon + '"></i></div>' });
@@ -72,13 +189,18 @@ window.addEventListener('load', function () {
         ic.className = 'ic ' + (p.img ? '' : p.tone);
         ic.innerHTML = p.img ? '<img src="' + p.img + '" alt="" loading="lazy">' : '<i class="bi ' + p.icon + '"></i>';
         sheet.classList.add('show');
+        rPanel.classList.remove('show');      // nhường chỗ cho thẻ điểm; chạm bản đồ sẽ hiện lại bảng đếm
         map.panTo([p.lat, p.lng]);
     }
-    map.on('click', function () { sheet.classList.remove('show'); });
+    map.on('click', function (e) {
+        sheet.classList.remove('show');
+        if (radiusOn) setCenter(e.latlng);   // chế độ đếm: chạm bản đồ = chọn tâm
+    });
     function filter(loai) {
         var vis = [];
         markers.forEach(function (m) { var ok = !loai || String(m.p.loai) === String(loai); if (ok) { m.addTo(map); vis.push(m.getLatLng()); } else map.removeLayer(m); });
-        if (vis.length) map.fitBounds(L.latLngBounds(vis).pad(0.15), { maxZoom: 19 });
+        if (vis.length && !(radiusOn && center)) map.fitBounds(L.latLngBounds(vis).pad(0.15), { maxZoom: 19 });
+        if (radiusOn && center) count();
     }
     document.querySelectorAll('#mapChips .chip').forEach(function (c) {
         c.addEventListener('click', function () {
